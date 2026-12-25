@@ -56,7 +56,7 @@ if (-x $live_s3_gate) {
             "$path does not require live S3 tests");
     }
     is(_run_gate($live_s3_gate, ['--all'], []), 'true',
-        'push, schedule, and manual runs can require all live S3 tests');
+        'push and manual runs can require all live S3 tests');
 }
 
 my $kind_config = "$root/.github/rook/kind.yaml";
@@ -167,8 +167,8 @@ like($yaml, qr/^  garage:\s*$/m,
     'CI has a dedicated Garage job');
 like($yaml, qr/^  pull_request:\s*$/m,
     'CI runs on every pull request');
-like($yaml, qr/^  schedule:\s*$/m,
-    'CI has a scheduled full integration run');
+unlike($yaml, qr/^  schedule:/m,
+    'CI does not run on a schedule');
 like($yaml, qr/^  workflow_dispatch:\s*$/m,
     'CI supports a manual full integration run');
 like($changes_job, qr/outputs:.*?live_s3:\s*\$\{\{\s*steps\.gate\.outputs\.required\s*\}\}/s,
