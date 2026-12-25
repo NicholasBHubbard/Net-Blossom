@@ -6,8 +6,6 @@ on:
       - main
       - master
   pull_request:
-  schedule:
-    - cron: "17 5 * * 1"
   workflow_dispatch:
 
 jobs:
@@ -59,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        perl-version: ["5.16", "latest"]
+        perl-version: ["5.36", "latest"]
 
     env:
       PERL_CPANM_HOME: ${{ github.workspace }}/.cpanm
