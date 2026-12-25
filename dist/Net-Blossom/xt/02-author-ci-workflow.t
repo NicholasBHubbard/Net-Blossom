@@ -135,34 +135,16 @@ like($yaml, qr/cpanm\s+-llocal\b[^\n]*--notest\b[^\n]*--with-develop\b[^\n]*--in
     'CI installs filesystem backend dependencies into local');
 like($test_job, qr/\$root\/dist\/Net-Blossom-Server-Backend-Filesystem\/lib/,
     'CI adds the filesystem backend source to PERL5LIB');
-like($yaml, qr/prove\s+dist\/Net-Blossom\/t\s+dist\/Net-Blossom\/t\/bud\s+dist\/Net-Blossom-Server\/t/,
-    'CI runs regular tests');
-like($yaml, qr/prove\s+dist\/Net-Blossom\/t\s+dist\/Net-Blossom\/t\/bud\s+dist\/Net-Blossom-Server\/t\s+dist\/Net-Blossom-Server-Backend-SQLite\/t/,
-    'CI runs SQLite backend regular tests');
-like($yaml, qr/prove\s+dist\/Net-Blossom\/t\s+dist\/Net-Blossom\/t\/bud\s+dist\/Net-Blossom-Server\/t\s+dist\/Net-Blossom-Server-Backend-SQLite\/t\s+dist\/Net-Blossom-Server-Backend-Postgres\/t/,
-    'CI runs Postgres backend regular tests');
-like($yaml, qr/dist\/Net-Blossom-Server-Backend-S3\/t/,
-    'CI runs S3 backend regular tests');
-like($test_job, qr/dist\/Net-Blossom-Server-Backend-Filesystem\/t/,
-    'CI runs filesystem backend regular tests');
-like($test_job, qr/prove\b[^\n]*\bt\/sql-commit-loss\.t\b/,
-    'CI runs the shared SQL commit loss test');
-like($yaml, qr/AUTHOR_TESTING=1\s+prove\s+dist\/Net-Blossom\/xt\s+dist\/Net-Blossom-Server\/xt\s+dist\/Net-Blossom-Server-Backend-SQLite\/xt\s+dist\/Net-Blossom-Server-Backend-Postgres\/xt/,
-    'CI runs author tests');
-like($yaml, qr/dist\/Net-Blossom-Server-Backend-S3\/xt/,
-    'CI runs S3 backend author tests');
-like($test_job, qr/dist\/Net-Blossom-Server-Backend-Filesystem\/xt/,
-    'CI runs filesystem backend author tests');
+like($test_job, qr{^\s*run: \Qprove -r t dist/*/t\E$}m,
+    'CI discovers shared and distribution tests recursively');
+like($test_job, qr{^\s*run: \QAUTHOR_TESTING=1 prove -r dist/*/xt\E$}m,
+    'CI discovers distribution author tests recursively');
 like($yaml, qr/if:\s+matrix\.perl-version\s+==\s+'latest'/,
     'CI gates coverage to latest Perl');
 like($yaml, qr/cpanm\s+-llocal\b[^\n]*--notest\b[^\n]*Devel::Cover\b/,
     'CI installs Devel::Cover separately');
-like($yaml, qr/COVERAGE_TESTING=1\s+AUTHOR_TESTING=1\s+prove\s+dist\/Net-Blossom\/xt\/06-author-coverage\.t\s+dist\/Net-Blossom-Server\/xt\/05-author-coverage\.t\s+dist\/Net-Blossom-Server-Backend-SQLite\/xt\/04-author-coverage\.t\s+dist\/Net-Blossom-Server-Backend-Postgres\/xt\/04-author-coverage\.t/,
-    'CI runs opt-in coverage author tests');
-like($yaml, qr/dist\/Net-Blossom-Server-Backend-S3\/xt\/04-author-coverage\.t/,
-    'CI runs S3 backend coverage author test');
-like($test_job, qr/dist\/Net-Blossom-Server-Backend-Filesystem\/xt\/04-author-coverage\.t/,
-    'CI runs filesystem backend coverage author test');
+like($test_job, qr{^\s*run: \QCOVERAGE_TESTING=1 AUTHOR_TESTING=1 prove dist/*/xt/*-author-coverage.t\E$}m,
+    'CI runs only coverage tests with coverage enabled');
 like($yaml, qr/^  ceph:\s*$/m,
     'CI has a dedicated mandatory Ceph job');
 like($yaml, qr/^  garage:\s*$/m,
