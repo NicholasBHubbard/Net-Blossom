@@ -191,10 +191,7 @@ sub _migrate_legacy_schema {
     croak "incompatible blossom_blobs schema"
         unless $columns{body} && !$columns{storage_key};
 
-    my ($foreign_keys) = $dbh->selectrow_array('PRAGMA foreign_keys');
-    $dbh->do('PRAGMA foreign_keys = OFF');
-    $dbh->begin_work;
-    my $ok = eval {
+    my $migrate = sub {
         $dbh->do(q{ALTER TABLE blossom_owners RENAME TO blossom_owners_legacy});
         $dbh->do(q{ALTER TABLE blossom_blobs RENAME TO blossom_blobs_legacy});
         $dbh->do(q{
@@ -238,18 +235,17 @@ sub _migrate_legacy_schema {
         $dbh->do(q{DROP TABLE blossom_blobs_legacy});
         my $violations = $dbh->selectall_arrayref('PRAGMA foreign_key_check');
         croak "SQLite schema migration left invalid foreign keys" if @$violations;
+    };
+
+    my ($foreign_keys) = $dbh->selectrow_array('PRAGMA foreign_keys');
+    $dbh->do('PRAGMA foreign_keys = OFF');
+    my $ok = eval {
+        $self->metadata_store->with_transaction($migrate);
         1;
     };
     my $error = $@;
-
-    if (!$ok) {
-        eval { $dbh->rollback };
-        $dbh->do('PRAGMA foreign_keys = ON') if $foreign_keys;
-        die $error;
-    }
-
-    $dbh->commit;
     $dbh->do('PRAGMA foreign_keys = ON') if $foreign_keys;
+    die $error unless $ok;
     return 1;
 }
 
@@ -392,7 +388,9 @@ C<Net::Blossom::Server::Backend::SQLite> is a SQLite storage backend for
 L<Net::Blossom::Server>. It stores Blossom blob bytes and metadata in a SQLite
 database and implements the L<Net::Blossom::Server::Storage> contract.
 
-SQLite access is provided through L<DBI> and L<DBD::SQLite>.
+SQLite access requires L<DBI> and L<DBD::SQLite> 1.64 or later. The backend
+uses C<sqlite_get_autocommit> to check SQLite's transaction state after a
+failed commit.
 
 This backend is intended for self-contained single-node deployments, local
 development, and tests. It can be a reasonable production choice when blob sizes,
@@ -458,7 +456,9 @@ Returns the SQLite blob-store component.
 
 Creates the required SQLite tables and indexes if they do not already exist.
 This method is safe to call more than once and migrates the earlier combined
-schema when needed.
+schema when needed. If the migration fails at commit, the backend attempts to
+roll back the schema changes and restore the previous foreign key setting
+before propagating the error.
 
 =head2 begin_upload
 
@@ -466,6 +466,9 @@ schema when needed.
 
 Starts a blob upload and returns an upload writer. The server core writes bytes
 to the writer and later calls C<commit> with validated blob metadata.
+The writer stores the bytes, descriptor and ownership record in one
+transaction. If the commit fails, the backend attempts to roll back all
+three changes and reports the error to the caller.
 
 =head2 get_blob
 

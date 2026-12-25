@@ -1,3 +1,10 @@
+Unreleased
+    - Roll back failed SQLite commits so a later upload cannot publish the
+      failed upload's bytes, descriptor, or ownership record.
+    - Restore foreign key enforcement after a failed legacy migration commit.
+    - Require DBD::SQLite 1.64 or later to detect open SQLite transactions
+      even when DBI reports AutoCommit enabled.
+
 0.001004 2026-07-17
     - Index owner metadata by blob hash for faster owner counts and deletion.
 

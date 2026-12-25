@@ -16,7 +16,7 @@ WriteMakefile(
     },
     PREREQ_PM        => {
         'Class::Tiny'          => '1.001',
-        'DBD::SQLite'          => '0',
+        'DBD::SQLite'          => '1.64',
         'DBI'                  => '0',
         'Net::Blossom'         => '0.001001',
         'Net::Blossom::Server' => '0.001003',
