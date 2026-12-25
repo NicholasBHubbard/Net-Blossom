@@ -58,6 +58,7 @@ sub with_transaction {
     my (@result, $result);
 
     croak "dbh must have AutoCommit enabled" unless $dbh->{AutoCommit};
+    croak "dbh has an active SQLite transaction" unless $dbh->sqlite_get_autocommit;
     $dbh->begin_work;
     my $ok = eval {
         if ($wantarray) {
@@ -66,16 +67,25 @@ sub with_transaction {
         else {
             $result = $code->();
         }
+        $dbh->commit or die $dbh->errstr;
         1;
     };
-    my $error = $@;
 
     if (!$ok) {
-        eval { $dbh->rollback };
+        my $error = $@;
+        # A failed commit can reset DBI's AutoCommit while SQLite still
+        # holds uncommitted writes. In that state roll back via SQL.
+        eval {
+            if (!$dbh->{AutoCommit}) {
+                $dbh->rollback;
+            }
+            elsif (!$dbh->sqlite_get_autocommit) {
+                $dbh->do('ROLLBACK');
+            }
+        };
         die $error;
     }
 
-    $dbh->commit;
     return $wantarray ? @result : $result;
 }
 
@@ -287,7 +297,14 @@ Creates the metadata tables and owner lookup indexes.
 
 =head2 with_transaction
 
-Runs a callback in a SQLite transaction.
+Before running the callback, this method checks that DBI C<AutoCommit> is
+enabled and that SQLite has no open transaction. It runs the callback once
+and returns its result after a successful commit.
+
+If the callback dies or the commit fails, this method attempts to roll back
+any open transaction and rethrows the original error. A failed commit can
+leave a transaction open even when DBI reports C<AutoCommit> enabled. If
+rollback also fails, recover or discard the handle before reusing it.
 
 =head2 lock_blob
 

@@ -1,5 +1,6 @@
 use strictures 2;
 
+use DBD::SQLite::Constants qw(SQLITE_DENY SQLITE_OK SQLITE_TRANSACTION);
 use Digest::SHA qw(sha256_hex);
 use File::Temp qw(tempdir);
 use Test::More;
@@ -215,7 +216,7 @@ subtest 'direct metadata mutation requires a transaction' => sub {
         'rejected metadata deletion preserves bytes');
 };
 
-subtest 'commit failure rolls back and aborts upload' => sub {
+subtest 'upload preserves a missing-schema error' => sub {
     my $dir = tempdir(CLEANUP => 1);
     my $storage = Net::Blossom::Server::Backend::SQLite->new(
         database => "$dir/missing-schema.sqlite",
@@ -226,6 +227,86 @@ subtest 'commit failure rolls back and aborts upload' => sub {
     like(dies { $server->receive_blob('body', pubkey => $PUBKEY) },
         qr/blossom_blobs|no such table/i,
         'database failure is preserved');
+};
+
+subtest 'a failed commit cannot leak into a later upload' => sub {
+    my $storage = storage();
+    my $server = Net::Blossom::Server->new(storage => $storage);
+    my $dbh = $storage->dbh;
+    $dbh->do('PRAGMA journal_mode = DELETE');
+    $dbh->sqlite_busy_timeout(10);
+
+    # A shared reader lock permits the writes but blocks COMMIT.
+    my $reader = $dbh->clone;
+    $reader->do('BEGIN DEFERRED');
+    $reader->selectrow_array('SELECT count(*) FROM blossom_blobs');
+    my $error = dies { $server->receive_blob('first', pubkey => $PUBKEY) };
+    $reader->do('ROLLBACK');
+
+    like($error, qr/commit failed.*locked/i, 'the original commit error reaches the caller');
+    ok($dbh->{AutoCommit}, 'DBI is back in autocommit mode');
+    ok($dbh->sqlite_get_autocommit, 'SQLite has ended the transaction');
+
+    my $upload = $server->receive_blob('second', pubkey => $PUBKEY);
+    ok($upload->created, 'the same handle accepts a new upload');
+    my $second = sha256_hex('second');
+    is_deeply($reader->selectcol_arrayref('SELECT storage_key FROM blossom_blob_data'),
+        [$second], 'only the second payload was committed');
+    is_deeply($reader->selectcol_arrayref('SELECT sha256 FROM blossom_blobs'),
+        [$second], 'only the second descriptor was committed');
+    is_deeply($reader->selectall_arrayref('SELECT pubkey, sha256 FROM blossom_owners'),
+        [[$PUBKEY, $second]], 'only the second ownership record was committed');
+};
+
+subtest 'a deferred constraint failure leaves the metadata handle reusable' => sub {
+    my $storage = storage();
+    my $dbh = $storage->dbh;
+    my $metadata = $storage->metadata_store;
+    my $calls = 0;
+    my $error = dies {
+        $metadata->with_transaction(sub {
+            $calls++;
+            $dbh->do('PRAGMA defer_foreign_keys = ON');
+            $metadata->upsert_owner(pubkey => $PUBKEY, sha256 => 'b' x 64,
+                type => 'text/plain', uploaded => 1725107000);
+        });
+    };
+    like($error, qr/commit failed.*foreign key/i, 'deferred constraint fails at commit');
+    is($calls, 1, 'the callback is never replayed');
+    ok($dbh->sqlite_get_autocommit, 'no transaction remains open');
+    is($metadata->owner_count('b' x 64), 0, 'the failed owner change was rolled back');
+    my @result = eval { $metadata->with_transaction(sub { return (1, 2) }) };
+    is_deeply(\@result, [1, 2],
+        'a later transaction returns its list result');
+};
+
+subtest 'an unsuccessful rollback cannot be committed by a later transaction' => sub {
+    my $storage = storage();
+    my $dbh = $storage->dbh;
+    my $metadata = $storage->metadata_store;
+    my $denied = 0;
+    $dbh->sqlite_set_authorizer(sub {
+        if ($_[0] == SQLITE_TRANSACTION && $_[1] eq 'ROLLBACK') {
+            $denied++;
+            return SQLITE_DENY;
+        }
+        return SQLITE_OK;
+    });
+    my $error = dies {
+        $metadata->with_transaction(sub {
+            $dbh->do('PRAGMA defer_foreign_keys = ON');
+            $metadata->upsert_owner(pubkey => $PUBKEY, sha256 => 'c' x 64,
+                type => 'text/plain', uploaded => 1725107000);
+        });
+    };
+    $dbh->sqlite_set_authorizer(undef);
+    is($denied, 1, 'SQLite denied the rollback attempt');
+    like($error, qr/commit failed.*foreign key/i, 'rollback failure preserves the commit error');
+    my $called = 0;
+    like(dies { $metadata->with_transaction(sub { $called++ }) },
+        qr/active SQLite transaction/, 'the handle must be recovered before reuse');
+    is($called, 0, 'a new callback cannot join the failed transaction');
+    $dbh->do('ROLLBACK') unless $dbh->sqlite_get_autocommit;
 };
 
 subtest 'upload rejects a handle changed to manual transaction mode' => sub {
