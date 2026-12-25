@@ -17,6 +17,7 @@ sub dies(&) {
     package Local::FakeDBH;
     use strictures 2;
 
+    sub pg_ping { 1 }
     sub do {}
     sub selectrow_array { return 'public' }
     sub selectrow_hashref {}
@@ -37,18 +38,22 @@ sub dies(&) {
 }
 
 my $fake_pg = bless {
+    Active     => 1,
     Driver     => { Name => 'Pg' },
     AutoCommit => 1,
 }, 'Local::FakeDBH';
 my $fake_sqlite = bless {
+    Active     => 1,
     Driver     => { Name => 'SQLite' },
     AutoCommit => 1,
 }, 'Local::FakeDBH';
 my $manual_transaction_pg = bless {
+    Active     => 1,
     Driver     => { Name => 'Pg' },
     AutoCommit => 0,
 }, 'Local::FakeDBH';
 my $no_schema_pg = bless {
+    Active     => 1,
     Driver     => { Name => 'Pg' },
     AutoCommit => 1,
 }, 'Local::NoSchemaDBH';

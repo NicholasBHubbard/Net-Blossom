@@ -1,4 +1,13 @@
 Unreleased
+    - Reject disconnected or occupied handles at construction and before
+      schema deployment or a managed transaction.
+    - Require metadata changes, blob preparation and blob deletion to run
+      inside with_transaction on the same handle.
+    - Prevent DBI HandleError from hiding failures during transactions and
+      schema deployment.
+    - Enable foreign keys for standalone metadata stores and detect automatic
+      rollbacks before returning a callback result.
+    - Bind uploads as binary data to preserve bytes on Unicode-enabled handles.
     - Roll back failed SQLite commits so a later upload cannot publish the
       failed upload's bytes, descriptor, or ownership record.
     - Restore foreign key enforcement after a failed legacy migration commit.
