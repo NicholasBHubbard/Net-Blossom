@@ -124,12 +124,10 @@ jobs:
         run: cpanm -llocal --notest --with-develop --installdeps ./dist/Net-Blossom-Server-Backend-Filesystem
 
       - name: Run tests
-        run: prove dist/Net-Blossom/t dist/Net-Blossom/t/bud dist/Net-Blossom-Server/t dist/Net-Blossom-Server-Backend-SQLite/t dist/Net-Blossom-Server-Backend-Postgres/t dist/Net-Blossom-Server-Backend-S3/t dist/Net-Blossom-Server-Backend-Filesystem/t
+        run: prove -r t dist/*/t
 
       - name: Run author tests
-        env:
-          AUTHOR_TESTING: 1
-        run: AUTHOR_TESTING=1 prove dist/Net-Blossom/xt dist/Net-Blossom-Server/xt dist/Net-Blossom-Server-Backend-SQLite/xt dist/Net-Blossom-Server-Backend-Postgres/xt dist/Net-Blossom-Server-Backend-S3/xt dist/Net-Blossom-Server-Backend-Filesystem/xt
+        run: AUTHOR_TESTING=1 prove -r dist/*/xt
 
       - name: Install coverage dependencies
         if: matrix.perl-version == 'latest'
@@ -137,10 +135,7 @@ jobs:
 
       - name: Run coverage author tests
         if: matrix.perl-version == 'latest'
-        env:
-          AUTHOR_TESTING: 1
-          COVERAGE_TESTING: 1
-        run: COVERAGE_TESTING=1 AUTHOR_TESTING=1 prove dist/Net-Blossom/xt/06-author-coverage.t dist/Net-Blossom-Server/xt/05-author-coverage.t dist/Net-Blossom-Server-Backend-SQLite/xt/04-author-coverage.t dist/Net-Blossom-Server-Backend-Postgres/xt/04-author-coverage.t dist/Net-Blossom-Server-Backend-S3/xt/04-author-coverage.t dist/Net-Blossom-Server-Backend-Filesystem/xt/04-author-coverage.t
+        run: COVERAGE_TESTING=1 AUTHOR_TESTING=1 prove dist/*/xt/*-author-coverage.t
 
   garage:
     name: Garage three-node S3

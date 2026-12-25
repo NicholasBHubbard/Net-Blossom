@@ -9,10 +9,10 @@ use Net::Blossom::BlobDescriptor;
 use Net::Blossom::_URL;
 use Net::Blossom::Server::Backend::SQLite::BlobStore;
 use Net::Blossom::Server::Backend::SQLite::MetadataStore;
+use Net::Blossom::Server::Backend::SQLite::_Handle qw(_require_idle);
 use Net::Blossom::Server::BlobStore;
 use Net::Blossom::Server::BlobResult;
 use Net::Blossom::Server::MetadataStore;
-use Scalar::Util qw(blessed);
 
 our $VERSION = '0.001004';
 
@@ -31,8 +31,7 @@ sub BUILDARGS {
         unless defined $args{base_url};
 
     my $base_url = _normalize_base_url($args{base_url});
-    my $dbh = defined $args{dbh} ? _validate_dbh($args{dbh}) : _connect($args{database});
-    $dbh->do('PRAGMA foreign_keys = ON');
+    my $dbh = defined $args{dbh} ? $args{dbh} : _connect($args{database});
 
     my $metadata_store = Net::Blossom::Server::Backend::SQLite::MetadataStore->new(dbh => $dbh);
     my $blob_store = Net::Blossom::Server::Backend::SQLite::BlobStore->new(dbh => $dbh);
@@ -49,6 +48,9 @@ sub BUILDARGS {
 
 sub deploy_schema {
     my ($self) = @_;
+    my $dbh = $self->dbh;
+    _require_idle($dbh, "schema deployment requires AutoCommit");
+    local @{$dbh}{qw(RaiseError PrintError HandleError)} = (1, 0, undef);
     $self->_migrate_legacy_schema;
     $self->blob_store->deploy_schema;
     $self->metadata_store->deploy_schema;
@@ -267,20 +269,6 @@ sub _connect {
     );
 }
 
-sub _validate_dbh {
-    my ($dbh) = @_;
-    croak "dbh must be a DBI database handle"
-        unless blessed($dbh) && $dbh->can('do') && $dbh->can('selectrow_array');
-    my $driver = eval { $dbh->{Driver}{Name} };
-    croak "dbh must be a SQLite DBI handle"
-        unless defined $driver && $driver eq 'SQLite';
-    croak "dbh must have AutoCommit enabled"
-        unless $dbh->{AutoCommit};
-    $dbh->{RaiseError} = 1;
-    $dbh->{PrintError} = 0;
-    return $dbh;
-}
-
 sub _normalize_base_url {
     my ($base_url) = @_;
     croak "base_url must be a scalar" if ref($base_url);
@@ -426,7 +414,13 @@ created. It may include a path prefix, but not userinfo, query, or fragment
 parts. Trailing slashes are removed.
 
 Instead of C<database>, callers may pass an existing DBI handle as C<dbh>. The
-handle must be a SQLite handle with C<AutoCommit> enabled.
+handle must be connected to SQLite with C<AutoCommit> enabled and no open
+transaction. Construction enables C<RaiseError> and SQLite foreign keys and
+disables C<PrintError> on the supplied handle. Binary uploads preserve the
+original bytes even when Unicode text handling is enabled.
+
+The caller retains ownership of the connection. Give the backend exclusive
+use of it during each operation. The backend leaves the supplied handle open.
 
 =head1 METHODS
 
@@ -455,10 +449,15 @@ Returns the SQLite blob-store component.
     $storage->deploy_schema;
 
 Creates the required SQLite tables and indexes if they do not already exist.
-This method is safe to call more than once and migrates the earlier combined
-schema when needed. If the migration fails at commit, the backend attempts to
+Deployment requires an idle handle with C<AutoCommit> enabled. This method is
+safe to call more than once and migrates the earlier combined schema when
+needed. If the migration fails at commit, the backend attempts to
 roll back the schema changes and restore the previous foreign key setting
 before propagating the error.
+
+During deployment and managed transactions, the backend enables C<RaiseError>,
+disables C<PrintError> and temporarily clears C<HandleError>. It restores
+the previous error settings when the operation returns or throws.
 
 =head2 begin_upload
 
