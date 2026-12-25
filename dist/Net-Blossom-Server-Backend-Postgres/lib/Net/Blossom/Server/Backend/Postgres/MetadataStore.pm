@@ -275,7 +275,7 @@ sub with_transaction {
 
     if (!$ok) {
         my $error = $@;
-        eval { $dbh->rollback unless $dbh->{AutoCommit} };
+        eval { $dbh->rollback if $dbh->{Active} && !$dbh->{AutoCommit} };
         die $error;
     }
 
@@ -491,10 +491,12 @@ SQL C<BEGIN> was used directly. Runs the callback once and returns its
 result only after commit. A caught statement error that leaves PostgreSQL
 in an aborted transaction causes this method to throw.
 
-If the callback dies or commit fails, the store attempts to roll back any
-remaining DBI transaction and propagates the original error. If the connection
-is lost during commit, the outcome can be unknown. Check the stored data
-before retrying.
+If the callback dies or commit fails, the store propagates the original
+error without replaying the callback. On an active connection it attempts
+to roll back any remaining DBI transaction.
+
+If the connection is lost during commit, the write may already be durable.
+Check the stored data on a new connection before retrying.
 
 Do not commit or roll back inside the callback. During deployment and
 managed transactions the store temporarily enables C<RaiseError>, disables

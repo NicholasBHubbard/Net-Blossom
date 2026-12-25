@@ -7,7 +7,8 @@ Unreleased
       schema deployment.
     - Leave transactions opened with SQL BEGIN under caller control. Detect
       aborted transactions before commit and preserve commit errors.
-    - Skip rollback on download connections already back in AutoCommit mode.
+    - Skip rollback on disconnected metadata handles and on download
+      connections already back in AutoCommit mode.
 
 0.001004 2026-07-17
     - Index owner metadata by blob hash with an online, recoverable schema

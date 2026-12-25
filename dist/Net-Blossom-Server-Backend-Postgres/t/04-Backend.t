@@ -305,6 +305,46 @@ subtest 'an aborted transaction cannot report success' => sub {
     is_deeply(\@result, [1, 2], 'a later transaction returns its list result');
 };
 
+subtest 'server disconnect during commit does not replay the transaction' => sub {
+    my $reader = storage();
+    my $dbh = _test_dbh();
+    my $metadata = Net::Blossom::Server::Backend::Postgres::MetadataStore->new(dbh => $dbh);
+
+    # The deferred trigger runs inside COMMIT and only terminates its own
+    # disposable session. All trigger objects disappear with that connection.
+    $dbh->do('CREATE TEMP TABLE disconnect_on_commit (id integer)');
+    $dbh->do(q{
+        CREATE FUNCTION pg_temp.end_session() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            PERFORM pg_terminate_backend(pg_backend_pid());
+            RETURN NEW;
+        END
+        $$
+    });
+    $dbh->do(q{
+        CREATE CONSTRAINT TRIGGER end_session AFTER INSERT ON disconnect_on_commit
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.end_session()
+    });
+
+    my $sha = sha256_hex('lost connection');
+    my $calls = 0;
+    my $error = dies {
+        $metadata->with_transaction(sub {
+            $calls++;
+            $metadata->insert_blob(sha256 => $sha, storage_key => $sha,
+                size => 15, type => 'text/plain', uploaded => 1725107000);
+            $dbh->do('INSERT INTO disconnect_on_commit VALUES (1)');
+        });
+    };
+    like($error, qr/commit failed/i, 'the driver reported the connection loss at commit');
+    ok(!$dbh->ping, 'the server closed the writer connection');
+    is($calls, 1, 'the callback was not replayed');
+    is(scalar $reader->head_blob($sha), undef, 'termination before commit left no visible row');
+    like(dies { $metadata->with_transaction(sub { $calls++ }) },
+        qr/active DBI handle|idle PostgreSQL/, 'the broken connection is rejected');
+    is($calls, 1, 'the next callback never ran');
+};
+
 subtest 'a deferred failure at commit rolls back without replay' => sub {
     my $storage = storage();
     my $metadata = $storage->metadata_store;

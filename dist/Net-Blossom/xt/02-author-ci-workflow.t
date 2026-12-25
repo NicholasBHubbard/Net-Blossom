@@ -145,6 +145,8 @@ like($yaml, qr/dist\/Net-Blossom-Server-Backend-S3\/t/,
     'CI runs S3 backend regular tests');
 like($test_job, qr/dist\/Net-Blossom-Server-Backend-Filesystem\/t/,
     'CI runs filesystem backend regular tests');
+like($test_job, qr/prove\b[^\n]*\bt\/sql-commit-loss\.t\b/,
+    'CI runs the shared SQL commit loss test');
 like($yaml, qr/AUTHOR_TESTING=1\s+prove\s+dist\/Net-Blossom\/xt\s+dist\/Net-Blossom-Server\/xt\s+dist\/Net-Blossom-Server-Backend-SQLite\/xt\s+dist\/Net-Blossom-Server-Backend-Postgres\/xt/,
     'CI runs author tests');
 like($yaml, qr/dist\/Net-Blossom-Server-Backend-S3\/xt/,

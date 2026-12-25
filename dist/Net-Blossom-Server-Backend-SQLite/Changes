@@ -1,4 +1,6 @@
 Unreleased
+    - Avoid a crash when a connection closes during commit. Preserve the
+      original error without querying the closed SQLite handle.
     - Reject disconnected or occupied handles at construction and before
       schema deployment or a managed transaction.
     - Require metadata changes, blob preparation and blob deletion to run

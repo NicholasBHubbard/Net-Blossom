@@ -83,6 +83,8 @@ sub with_transaction {
 
     if (!$ok) {
         my $error = $@;
+        # sqlite_get_autocommit requires an open SQLite connection.
+        die $error unless $dbh->{Active};
         # A failed commit can reset DBI's AutoCommit while SQLite still
         # holds uncommitted writes. In that state roll back via SQL.
         eval {
@@ -296,10 +298,14 @@ enabled and that SQLite has no open transaction. It runs the callback once
 and returns its result after a successful commit. If SQLite has already
 rolled back the transaction when the callback returns, the method throws.
 
-If the callback dies or the commit fails, this method attempts to roll back
-any open transaction and rethrows the original error. A failed commit can
-leave a transaction open even when DBI reports C<AutoCommit> enabled. If
-rollback also fails, recover or discard the handle before reusing it.
+If the callback dies or the commit fails, this method propagates the
+original error without replaying the callback. On an active connection it
+attempts to roll back any open transaction, even when DBI reports
+C<AutoCommit> enabled. If rollback also fails, recover or discard the handle
+before reusing it.
+
+If the connection is lost during commit, the write may already be durable.
+Check the stored data on a new connection before retrying.
 
 Do not commit or roll back inside the callback. During deployment and
 managed transactions the store temporarily enables C<RaiseError>, disables

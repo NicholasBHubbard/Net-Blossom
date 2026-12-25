@@ -124,7 +124,7 @@ jobs:
         run: cpanm -llocal --notest --with-develop --installdeps ./dist/Net-Blossom-Server-Backend-Filesystem
 
       - name: Run tests
-        run: prove dist/Net-Blossom/t dist/Net-Blossom/t/bud dist/Net-Blossom-Server/t dist/Net-Blossom-Server-Backend-SQLite/t dist/Net-Blossom-Server-Backend-Postgres/t dist/Net-Blossom-Server-Backend-S3/t dist/Net-Blossom-Server-Backend-Filesystem/t
+        run: prove dist/Net-Blossom/t dist/Net-Blossom/t/bud dist/Net-Blossom-Server/t dist/Net-Blossom-Server-Backend-SQLite/t dist/Net-Blossom-Server-Backend-Postgres/t dist/Net-Blossom-Server-Backend-S3/t dist/Net-Blossom-Server-Backend-Filesystem/t t/sql-commit-loss.t
 
       - name: Run author tests
         env:
