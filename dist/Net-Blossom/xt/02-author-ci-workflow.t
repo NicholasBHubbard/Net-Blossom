@@ -95,8 +95,8 @@ if (-f $object_config) {
     $object = do { local $/; <$object_fh> };
 }
 
-like($yaml, qr/perl-version:\s*\[\s*["']?5\.16["']?\s*,\s*["']?latest["']?\s*\]/,
-    'CI tests Perl 5.16 and latest');
+like($yaml, qr/perl-version:\s*\[\s*["']?5\.36["']?\s*,\s*["']?latest["']?\s*\]/,
+    'CI tests Perl 5.36 and latest');
 like($yaml, qr/actions\/checkout\@v7/,
     'CI uses current checkout action');
 like($yaml, qr/shogo82148\/actions-setup-perl\@v1/,
