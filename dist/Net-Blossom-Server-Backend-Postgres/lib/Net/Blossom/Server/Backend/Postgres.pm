@@ -239,6 +239,9 @@ sub _connect {
     croak "username must be a scalar" if defined $args{username} && ref($args{username});
     croak "password must be a scalar" if defined $args{password} && ref($args{password});
 
+    croak "connect_attrs requires pg_placeholder_dollaronly disabled"
+        if $args{connect_attrs} && $args{connect_attrs}{pg_placeholder_dollaronly};
+
     eval 'use DBD::Pg (); 1'
         or die $@;
 
@@ -419,6 +422,12 @@ must be a connected, idle PostgreSQL handle with C<AutoCommit> enabled.
 A transaction opened with SQL C<BEGIN> also makes the handle ineligible.
 Construction enables C<RaiseError> and disables C<PrintError> and
 C<pg_enable_utf8> on the supplied handle.
+
+The backend uses question-mark placeholders. Construction rejects
+C<pg_placeholder_dollaronly> when enabled in C<connect_attrs> or on a
+supplied handle. Keep it disabled. Schema deployment, managed transactions,
+reads and writes recheck the handle. Download clones explicitly disable
+C<pg_placeholder_dollaronly> even if it was enabled at connection time.
 
 The caller retains ownership of the primary connection. Give the backend
 exclusive use of it during each operation. The backend closes only the clones

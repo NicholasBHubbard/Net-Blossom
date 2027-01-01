@@ -419,6 +419,12 @@ transaction. Construction enables C<RaiseError> and SQLite foreign keys and
 disables C<PrintError> on the supplied handle. Binary uploads preserve the
 original bytes even when Unicode text handling is enabled.
 
+The handle must have no C<HandleSetErr> callback and C<PRAGMA count_changes>
+must be off. A callback can hide a failed owner insert, and the pragma can
+make a new upload look like a duplicate. Construction, schema deployment,
+managed transactions and writes reject incompatible settings without
+changing them. Keep these settings in place while using the backend.
+
 The caller retains ownership of the connection. Give the backend exclusive
 use of it during each operation. The backend leaves the supplied handle open.
 

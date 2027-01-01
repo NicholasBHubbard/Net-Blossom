@@ -266,6 +266,106 @@ subtest 'the caller retains ownership of the primary connection' => sub {
     ) }, qr/active DBI handle/, 'a disconnected handle is rejected up front');
 };
 
+subtest 'reject incompatible SQLite handles before configuring them' => sub {
+    for my $setting (qw(HandleSetErr count_changes)) {
+        my $dbh = DBI->connect('dbi:SQLite:dbname=:memory:', '', '', { RaiseError => 0, PrintError => 1 });
+        if ($setting eq 'HandleSetErr') {
+            $dbh->{HandleSetErr} = sub { 1 };
+        }
+        else {
+            $dbh->do('PRAGMA count_changes = ON');
+        }
+        for my $class (qw(
+            Net::Blossom::Server::Backend::SQLite
+            Net::Blossom::Server::Backend::SQLite::MetadataStore
+            Net::Blossom::Server::Backend::SQLite::BlobStore
+        )) {
+            my %args = (dbh => $dbh);
+            $args{base_url} = 'https://cdn.example.test' if $class =~ /::SQLite$/;
+            like(dies { $class->new(%args) }, qr/$setting/, "$class rejects $setting");
+        }
+        ok(!$dbh->{RaiseError} && $dbh->{PrintError}, 'rejection preserves caller error settings');
+    }
+};
+
+subtest 'HandleSetErr cannot turn a rejected owner into a partial upload' => sub {
+    my $storage = storage();
+    my $dbh = $storage->dbh;
+    my $server = Net::Blossom::Server->new(storage => $storage);
+    $dbh->do(q{
+        CREATE TRIGGER reject_owner BEFORE INSERT ON blossom_owners
+        BEGIN SELECT RAISE(ABORT, 'owner refused'); END
+    });
+    my $handler = sub { 1 };
+    $dbh->{HandleSetErr} = $handler;
+    like(dies { $storage->deploy_schema }, qr/HandleSetErr/, 'deployment refuses the handler');
+    like(dies { $server->receive_blob('a', pubkey => $PUBKEY) }, qr/HandleSetErr/,
+        'upload refuses the handler before writing');
+    is($dbh->{HandleSetErr}, $handler, 'the caller retains the handler');
+    $dbh->{HandleSetErr} = undef;
+    like(dies { $server->receive_blob('a', pubkey => $PUBKEY) }, qr/owner refused/,
+        'without the handler the owner error propagates');
+    for my $table (qw(blossom_blob_data blossom_blobs blossom_owners)) {
+        is($dbh->selectrow_array("SELECT count(*) FROM $table"), 0, "no partial write to $table");
+    }
+    ok($dbh->{AutoCommit} && $dbh->sqlite_get_autocommit, 'handle remains idle');
+};
+
+subtest 'count_changes cannot misreport an upload or duplicate owner' => sub {
+    my $storage = storage();
+    my $dbh = $storage->dbh;
+    my $server = Net::Blossom::Server->new(storage => $storage);
+    $dbh->do('PRAGMA count_changes = ON');
+    like(dies { $storage->deploy_schema }, qr/count_changes/, 'deployment refuses count_changes');
+    like(dies { $server->receive_blob('a', pubkey => $PUBKEY) }, qr/count_changes/,
+        'refuse to report a fresh upload as a duplicate');
+    is($dbh->selectrow_array('PRAGMA count_changes'), 1, 'caller pragma unchanged');
+    is($dbh->selectrow_array('SELECT count(*) FROM blossom_blobs'), 0, 'no blob committed');
+    $dbh->do('PRAGMA count_changes = OFF');
+    ok($server->receive_blob('a', pubkey => $PUBKEY)->created, 'first upload creates a blob');
+    $dbh->do('PRAGMA count_changes = ON');
+    like(dies { $server->receive_blob('a', pubkey => $PUBKEY) }, qr/count_changes/,
+        'duplicate upload fails before a spurious owner insert');
+    $dbh->do('PRAGMA count_changes = OFF');
+    ok(!$server->receive_blob('a', pubkey => $PUBKEY)->created, 'duplicate succeeds on reuse');
+    is($dbh->selectrow_array('SELECT count(*) FROM blossom_owners'), 1, 'single owner remains');
+};
+
+subtest 'a missing count_changes result cannot authorize a transaction' => sub {
+    my $storage = storage();
+    my $dbh = $storage->dbh;
+    my $called = 0;
+    local $dbh->{Callbacks} = {
+        selectrow_array => sub {
+            undef $_ if $_[1] =~ /PRAGMA count_changes/i;
+            return;
+        },
+    };
+    like(dies { $storage->metadata_store->with_transaction(sub { ++$called }) },
+        qr/count_changes/, 'refuse an unknown pragma state');
+    is($called, 0, 'callback skipped');
+};
+
+subtest 'settings changed inside a managed callback are checked before writes' => sub {
+    my $storage = storage();
+    my $dbh = $storage->dbh;
+    my $metadata = $storage->metadata_store;
+    like(dies {
+        $metadata->with_transaction(sub {
+            $dbh->{HandleSetErr} = sub { 1 };
+            $metadata->delete_owner('a' x 64, $PUBKEY);
+        });
+    }, qr/HandleSetErr/, 'metadata change refuses a new error handler');
+    $dbh->{HandleSetErr} = undef;
+    like(dies {
+        $metadata->with_transaction(sub {
+            $dbh->do('PRAGMA count_changes = ON');
+            $storage->blob_store->delete_blob('a' x 64);
+        });
+    }, qr/count_changes/, 'blob change refuses changed row counts');
+    $dbh->do('PRAGMA count_changes = OFF');
+};
+
 subtest 'caller error settings cannot hide a failed write' => sub {
     my $storage = storage();
     my $dbh = $storage->dbh;
@@ -506,6 +606,7 @@ done_testing;
 
     sub selectrow_array {
         my ($self, @args) = @_;
+        return 0 if $args[0] eq 'PRAGMA count_changes';
         push @{$self->{select_calls}}, \@args;
         return $self->body;
     }

@@ -171,6 +171,18 @@ like(dies {
     );
 }, qr/connect_attrs must be a hash reference/, 'connect_attrs must be a hash reference');
 
+{
+    no warnings 'redefine';
+    local *DBI::connect = sub { die "unexpected connection attempt" };
+    like(dies {
+        Net::Blossom::Server::Backend::Postgres->new(
+            dsn           => 'dbi:Pg:dbname=unused',
+            base_url      => 'https://cdn.example.test',
+            connect_attrs => { pg_placeholder_dollaronly => 1 },
+        );
+    }, qr/pg_placeholder_dollaronly/, 'reject dollar-only mode before connecting');
+}
+
 my $storage = Net::Blossom::Server::Backend::Postgres->new(
     dbh      => $fake_pg,
     base_url => 'https://cdn.example.test/blobs/',
