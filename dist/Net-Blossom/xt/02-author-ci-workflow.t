@@ -31,23 +31,46 @@ my $ceph_job = _job($yaml, 'ceph');
 subtest 'Net::Nostr shared-handle compatibility' => sub {
     my $path = "$root/.github/workflows/nostr.yml";
     ok(-f $path, 'compatibility workflow exists') or return;
-    open my $fh, '<', $path or die "Unable to read $path: $!";
-    my $config = do { local $/; <$fh> };
+    require YAML::PP;
+    my $config = YAML::PP->new->load_file($path);
     for my $event (qw(pull_request push)) {
-        like($config, qr/^  $event:\s*\n    branches: \[main\]$/m,
-            "runs on $event to main");
+        is_deeply($config->{on}{$event}, { branches => ['main'] },
+            "runs on every $event to main");
     }
 
-    my $job = _job($config, 'shared-handles');
-    like($job, qr{repository: NicholasBHubbard/Net-Nostr\s+ref: main\s+path: nostr\s},
-        'checks out Net::Nostr main alongside the Blossom revision under test');
-    like($job, qr/^      postgres:\s*\n        image: postgres:/m,
+    my $job = $config->{jobs}{'shared-handles'};
+    ok($job, 'shared-handles job exists') or return;
+    like($job->{services}{postgres}{image}, qr/^postgres:/,
         'provides a disposable PostgreSQL service');
-    like($job, qr/^          NOSTR_TEST_PG_DSN: dbi:Pg:/m,
-        'sets the DSN used by the Nostr fixtures');
-    like($job, qr{^        run: nostr/maint/compat/run\.sh \.$}m,
-        'runs the upstream suite against this checkout');
-    unlike($job, qr/continue-on-error:\s*true/, 'compatibility failures fail CI');
+
+    my @steps = @{ $job->{steps} };
+    my @checkouts = grep { ($_->{uses} // '') =~ m{^actions/checkout@} } @steps;
+    is(scalar @checkouts, 2, 'checks out both projects') or return;
+    my ($blossom, $nostr) = @checkouts;
+    # Checkout defaults to the event repository and revision at the workspace root.
+    for my $key (qw(repository ref path)) {
+        ok(!exists $blossom->{with}{$key}, "Blossom uses the default checkout $key");
+    }
+    is($nostr->{with}{repository}, 'NicholasBHubbard/Net-Nostr', 'checks out Net::Nostr');
+    is($nostr->{with}{ref}, 'main', 'uses Net::Nostr main');
+    is($nostr->{with}{path}, 'nostr', 'keeps Net::Nostr in its own directory');
+
+    my @runs = grep { ($_->{run} // '') =~ m{\A\s*nostr/maint/compat/run\.sh\s+\.\s*\z} } @steps;
+    is(scalar @runs, 1, 'runs the upstream suite against this checkout') or return;
+    my ($suite) = @runs;
+    like($suite->{env}{NOSTR_TEST_PG_DSN}, qr/^dbi:Pg:/,
+        'sets the DSN on the compatibility step');
+
+    for my $check (
+        ['job', $job],
+        ['Blossom checkout', $blossom],
+        ['Net::Nostr checkout', $nostr],
+        ['compatibility suite', $suite],
+    ) {
+        my ($name, $scope) = @$check;
+        ok(!exists $scope->{if}, "$name runs unconditionally");
+        ok(!$scope->{'continue-on-error'}, "$name failures fail CI");
+    }
 };
 
 my $live_s3_gate = "$root/.github/scripts/live-s3-required";

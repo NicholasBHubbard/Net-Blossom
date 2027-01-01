@@ -32,6 +32,7 @@ WriteMakefile(
                 requires => {
                     'Pod::Coverage' => '0.23',
                     'Test::Pod' => '1.52',
+                    'YAML::PP' => '0',
                 },
             },
         },
