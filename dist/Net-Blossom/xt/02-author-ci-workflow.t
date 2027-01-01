@@ -28,6 +28,28 @@ my $changes_job = _job($yaml, 'changes');
 my $garage_job = _job($yaml, 'garage');
 my $ceph_job = _job($yaml, 'ceph');
 
+subtest 'Net::Nostr shared-handle compatibility' => sub {
+    my $path = "$root/.github/workflows/nostr.yml";
+    ok(-f $path, 'compatibility workflow exists') or return;
+    open my $fh, '<', $path or die "Unable to read $path: $!";
+    my $config = do { local $/; <$fh> };
+    for my $event (qw(pull_request push)) {
+        like($config, qr/^  $event:\s*\n    branches: \[main\]$/m,
+            "runs on $event to main");
+    }
+
+    my $job = _job($config, 'shared-handles');
+    like($job, qr{repository: NicholasBHubbard/Net-Nostr\s+ref: main\s+path: nostr\s},
+        'checks out Net::Nostr main alongside the Blossom revision under test');
+    like($job, qr/^      postgres:\s*\n        image: postgres:/m,
+        'provides a disposable PostgreSQL service');
+    like($job, qr/^          NOSTR_TEST_PG_DSN: dbi:Pg:/m,
+        'sets the DSN used by the Nostr fixtures');
+    like($job, qr{^        run: nostr/maint/compat/run\.sh \.$}m,
+        'runs the upstream suite against this checkout');
+    unlike($job, qr/continue-on-error:\s*true/, 'compatibility failures fail CI');
+};
+
 my $live_s3_gate = "$root/.github/scripts/live-s3-required";
 ok(-x $live_s3_gate, 'live S3 change gate exists and is executable');
 if (-x $live_s3_gate) {

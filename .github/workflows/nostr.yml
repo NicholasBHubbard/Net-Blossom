@@ -1,0 +1,64 @@
+name: Nostr compatibility
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shared-handles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: NicholasBHubbard/Net-Nostr
+          ref: main
+          path: nostr
+          persist-credentials: false
+
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.36'
+
+      - name: Install dependencies for both SQL backends
+        run: |
+          git rev-parse HEAD
+          git -C nostr rev-parse HEAD
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libpq-dev
+          cpanm --notest --local-lib local \
+            ./nostr/dist/Net-Nostr-{Core,Relay} \
+            ./dist/Net-Blossom{,-Server}
+          cpanm --notest --local-lib local --installdeps \
+            ./nostr/dist/Net-Nostr-RelayStore-{SQLite,Postgres} \
+            ./dist/Net-Blossom-Server-Backend-{SQLite,Postgres}
+
+      - name: Test the Blossom checkout with Net::Nostr main
+        env:
+          PERL5LIB: ${{ github.workspace }}/local/lib/perl5
+          NOSTR_TEST_PG_DSN: dbi:Pg:dbname=postgres;host=127.0.0.1;port=5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: nostr/maint/compat/run.sh .
