@@ -14,7 +14,7 @@ use Net::Blossom::Server::BlobStore;
 use Net::Blossom::Server::BlobResult;
 use Net::Blossom::Server::MetadataStore;
 
-our $VERSION = '0.001004';
+our $VERSION = '0.001005';
 
 sub BUILDARGS {
     my $class = shift;

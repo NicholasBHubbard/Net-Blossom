@@ -1,4 +1,5 @@
-Unreleased
+0.001005 2027-01-01
+    - Raise the minimum supported Perl version from 5.16 to 5.36.
     - Reject pg_placeholder_dollaronly in connect_attrs and on borrowed
       handles at construction and on reuse. Keep question-mark placeholders
       enabled on download connections cloned from a corrected handle.

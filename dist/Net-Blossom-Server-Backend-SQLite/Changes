@@ -1,4 +1,5 @@
-Unreleased
+0.001005 2027-01-01
+    - Raise the minimum supported Perl version from 5.16 to 5.36.
     - Reject handles with a HandleSetErr callback or PRAGMA count_changes
       enabled at construction and before deployment, transactions and writes.
       These settings can hide failed owner inserts or misreport new blobs.

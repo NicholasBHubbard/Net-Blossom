@@ -7,7 +7,7 @@ plan skip_all => 'AUTHOR_TESTING is not set'
     unless $ENV{AUTHOR_TESTING};
 
 my $dist = "$FindBin::Bin/..";
-my $version = '0.001001';
+my $version = '0.001002';
 
 my $module = do {
     open my $fh, '<', "$dist/lib/Net/Blossom.pm"
@@ -38,7 +38,7 @@ if (-f $changes_path) {
         <$fh>;
     };
 
-    like($changes, qr/^$version\s+\d{4}-\d{2}-\d{2}$/m, 'Changes records release version and date');
+    like($changes, qr/\A\Q$version\E\s+\d{4}-\d{2}-\d{2}$/m, 'Changes records release version and date');
 }
 
 _check_manifest_files($dist);
