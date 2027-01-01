@@ -280,6 +280,10 @@ Requires a connected SQLite handle with C<AutoCommit> enabled and no open
 transaction. The store enables C<RaiseError> and SQLite foreign keys and
 disables C<PrintError>. The caller owns the connection.
 
+The handle must have no C<HandleSetErr> callback and must report that
+C<PRAGMA count_changes> is off. These conditions are checked at construction,
+before schema deployment and before managed transactions and metadata changes.
+
 =head1 METHODS
 
 =head2 dbh

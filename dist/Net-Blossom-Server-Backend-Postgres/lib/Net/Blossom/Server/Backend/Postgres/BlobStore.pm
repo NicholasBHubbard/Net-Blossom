@@ -5,7 +5,9 @@ use strictures 2;
 use Carp qw(croak);
 use Class::Tiny qw(dbh schema);
 use File::Temp qw(tempfile);
-use Net::Blossom::Server::Backend::Postgres::_Handle qw(_validate_dbh _require_idle _require_transaction);
+use Net::Blossom::Server::Backend::Postgres::_Handle qw(
+    _validate_dbh _require_idle _require_transaction _require_placeholders
+);
 
 sub BUILDARGS {
     my $class = shift;
@@ -123,11 +125,13 @@ sub _unlink_body {
 
 sub _reader_dbh {
     my ($self) = @_;
+    _require_placeholders($self->dbh);
     my $dbh = $self->dbh->clone({
-        AutoCommit     => 1,
-        RaiseError     => 1,
-        PrintError     => 0,
-        pg_enable_utf8 => 0,
+        AutoCommit                => 1,
+        RaiseError                => 1,
+        PrintError                => 0,
+        pg_enable_utf8            => 0,
+        pg_placeholder_dollaronly => 0,
     });
     croak "unable to clone Postgres DBI handle for blob stream" unless defined $dbh;
     return $dbh;
@@ -435,6 +439,11 @@ C<AutoCommit> enabled. The store enables C<RaiseError> and disables
 C<PrintError> and C<pg_enable_utf8>. The caller owns the primary connection.
 Each download owns a separate clone and releases it on EOF, close, read
 failure or destruction.
+
+The store requires question-mark placeholders. It rejects a handle with
+C<pg_placeholder_dollaronly> enabled at construction, before deployment
+and before blob reads and writes. Download clones explicitly disable
+C<pg_placeholder_dollaronly>.
 
 =head1 METHODS
 

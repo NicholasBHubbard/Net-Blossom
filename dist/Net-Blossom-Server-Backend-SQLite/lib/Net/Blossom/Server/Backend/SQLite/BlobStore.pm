@@ -237,6 +237,10 @@ transaction. The store enables C<RaiseError> and disables C<PrintError>.
 The caller owns the connection. Uploads use C<SQL_BLOB> binding so the
 handle's text encoding does not change the payload.
 
+The handle must have no C<HandleSetErr> callback and must report that
+C<PRAGMA count_changes> is off. These conditions are checked at construction,
+before schema deployment and before blob preparation and deletion.
+
 =head1 METHODS
 
 =head2 dbh

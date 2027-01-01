@@ -4,7 +4,9 @@ use strictures 2;
 
 use Carp qw(croak);
 use Class::Tiny qw(dbh schema);
-use Net::Blossom::Server::Backend::Postgres::_Handle qw(_validate_dbh _require_idle _require_transaction);
+use Net::Blossom::Server::Backend::Postgres::_Handle qw(
+    _validate_dbh _require_idle _require_transaction _require_placeholders
+);
 
 my $SCHEMA_LOCK_KEY = '-6335862357210207029';
 
@@ -296,6 +298,7 @@ sub lock_blob {
 
 sub find_blob {
     my ($self, $sha256) = @_;
+    _require_placeholders($self->dbh);
     my $blobs = $self->_table('blossom_blobs');
     return $self->dbh->selectrow_hashref(
         qq{SELECT sha256, storage_key, size, type, uploaded FROM $blobs WHERE sha256 = ?},
@@ -361,6 +364,7 @@ sub delete_owners {
 
 sub owner_count {
     my ($self, $sha256) = @_;
+    _require_placeholders($self->dbh);
     my $owners = $self->_table('blossom_owners');
     my ($count) = $self->dbh->selectrow_array(
         qq{SELECT COUNT(*) FROM $owners WHERE sha256 = ?},
@@ -380,6 +384,7 @@ sub delete_blob {
 
 sub list_blobs {
     my ($self, $pubkey, %opts) = @_;
+    _require_placeholders($self->dbh);
     my $blobs = $self->_table('blossom_blobs');
     my $owners = $self->_table('blossom_owners');
     my @where = ('o.pubkey = ?');
@@ -467,6 +472,10 @@ invalid index left by an interrupted build is replaced automatically.
 Uses the current schema of a connected, idle PostgreSQL handle with
 C<AutoCommit> enabled. The store enables C<RaiseError> and disables
 C<PrintError> and C<pg_enable_utf8>. The caller owns the connection.
+
+The store requires question-mark placeholders. It rejects a handle with
+C<pg_placeholder_dollaronly> enabled at construction, before deployment
+and before managed transactions, metadata reads and writes.
 
 =head1 METHODS
 

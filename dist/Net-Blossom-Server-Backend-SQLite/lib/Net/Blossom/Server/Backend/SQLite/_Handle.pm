@@ -21,11 +21,25 @@ sub _validate_dbh {
     return $dbh;
 }
 
+sub _require_safe_writes {
+    my ($dbh) = @_;
+    # HandleSetErr can suppress errors before RaiseError sees them.
+    croak "SQLite dbh must not have a HandleSetErr callback" if $dbh->{HandleSetErr};
+
+    # With count_changes ON, DML returns a result set and DBI may report
+    # zero affected rows even when we inserted a blob or updated an owner.
+    my $count_changes = $dbh->selectrow_array('PRAGMA count_changes');
+    croak "SQLite PRAGMA count_changes must be OFF"
+        unless defined $count_changes && $count_changes eq '0';
+    return;
+}
+
 sub _require_idle {
     my ($dbh, $reason) = @_;
     croak "dbh must be an active DBI handle" unless $dbh->{Active};
     croak($reason || "dbh must have AutoCommit enabled") unless $dbh->{AutoCommit};
     croak "dbh has an active SQLite transaction" unless $dbh->sqlite_get_autocommit;
+    _require_safe_writes($dbh);
     return;
 }
 
@@ -33,6 +47,7 @@ sub _require_transaction {
     my ($dbh, $operation) = @_;
     croak "$operation requires an active transaction"
         unless $dbh->{private_net_blossom_transaction} && !$dbh->{AutoCommit};
+    _require_safe_writes($dbh);
     return;
 }
 

@@ -25,6 +25,81 @@ sub storage {
     return $storage;
 }
 
+subtest 'dollar-only placeholders are rejected before configuring a borrowed handle' => sub {
+    my $dbh = _test_dbh();
+    $dbh->{RaiseError} = 0;
+    $dbh->{PrintError} = 1;
+    $dbh->{pg_enable_utf8} = 1;
+    $dbh->{pg_placeholder_dollaronly} = 1;
+    for my $class (qw(
+        Net::Blossom::Server::Backend::Postgres
+        Net::Blossom::Server::Backend::Postgres::MetadataStore
+        Net::Blossom::Server::Backend::Postgres::BlobStore
+    )) {
+        my %args = (dbh => $dbh);
+        $args{base_url} = 'https://cdn.example.test' if $class =~ /::Postgres$/;
+        like(dies { $class->new(%args) }, qr/pg_placeholder_dollaronly/, "$class rejects dollar-only mode");
+    }
+    ok(!$dbh->{RaiseError} && $dbh->{PrintError} && $dbh->{pg_enable_utf8},
+        'rejection preserves caller settings');
+    like(dies {
+        Net::Blossom::Server::Backend::Postgres->new(
+            dsn           => $ENV{NET_BLOSSOM_POSTGRES_DSN},
+            username      => $ENV{NET_BLOSSOM_POSTGRES_USER},
+            password      => $ENV{NET_BLOSSOM_POSTGRES_PASSWORD},
+            base_url      => 'https://cdn.example.test',
+            connect_attrs => { pg_placeholder_dollaronly => 1 },
+        );
+    }, qr/pg_placeholder_dollaronly/, 'reject incompatible connect_attrs');
+};
+
+subtest 'download clones use the current compatible placeholder mode' => sub {
+    # DBI clone can reuse the original connect attributes, even after the
+    # caller has corrected the primary handle.
+    my $dbh = _test_dbh(pg_placeholder_dollaronly => 1);
+    $dbh->{pg_placeholder_dollaronly} = 0;
+    _reset_schema($dbh);
+    my $storage = Net::Blossom::Server::Backend::Postgres->new(
+        dbh => $dbh, base_url => 'https://cdn.example.test',
+    );
+    $storage->deploy_schema;
+    my $body = "clone\0payload";
+    Net::Blossom::Server->new(storage => $storage)->receive_blob($body);
+    my $blob = eval { $storage->get_blob(sha256_hex($body)) };
+    ok($blob, 'clone accepts question marks') or diag $@;
+    is(_read_stream($blob->body, 5), $body, 'clone reads stored bytes') if $blob;
+};
+
+subtest 'changed placeholder mode cannot reach queries or callbacks' => sub {
+    my $storage = storage();
+    my $metadata = $storage->metadata_store;
+    my $data = $storage->blob_store;
+    my $hash = sha256_hex('test');
+    my $called = 0;
+    $DBH->{pg_placeholder_dollaronly} = 1;
+    for my $component ($storage, $metadata, $data) {
+        like(dies { $component->deploy_schema }, qr/pg_placeholder_dollaronly/,
+            ref($component) . ' checks placeholder mode before deployment');
+    }
+    like(dies { $metadata->with_transaction(sub { ++$called }) }, qr/pg_placeholder_dollaronly/,
+        'transaction refuses dollar-only mode');
+    is($called, 0, 'callback was skipped');
+    like(dies { $storage->head_blob($hash) }, qr/pg_placeholder_dollaronly/, 'metadata lookup');
+    like(dies { $metadata->owner_count($hash) }, qr/pg_placeholder_dollaronly/, 'owner lookup');
+    like(dies { $metadata->list_blobs($PUBKEY) }, qr/pg_placeholder_dollaronly/, 'owner listing');
+    like(dies { $data->get_blob($hash) }, qr/pg_placeholder_dollaronly/, 'stream lookup');
+    ok($DBH->{pg_placeholder_dollaronly}, 'caller setting preserved');
+    $DBH->{pg_placeholder_dollaronly} = 0;
+    like(dies {
+        $metadata->with_transaction(sub {
+            local $DBH->{pg_placeholder_dollaronly} = 1;
+            $metadata->lock_blob($hash);
+        });
+    }, qr/pg_placeholder_dollaronly/, 'recheck inside a transaction');
+    ok($DBH->{AutoCommit} && $DBH->pg_ping == 1, 'connection remains idle');
+    is($metadata->owner_count($hash), 0, 'lookup succeeds when question marks are restored');
+};
+
 subtest 'blob descriptors use base URL and Postgres metadata' => sub {
     my $storage = storage();
     my $server = Net::Blossom::Server->new(storage => $storage, clock => sub { 1725107000 });
@@ -528,6 +603,7 @@ subtest 'post-commit temp cleanup failure does not fail committed upload' => sub
 done_testing;
 
 sub _test_dbh {
+    my %attrs = @_;
     my $dsn = $ENV{NET_BLOSSOM_POSTGRES_DSN}
         or plan skip_all => 'NET_BLOSSOM_POSTGRES_DSN is not set';
 
@@ -543,6 +619,7 @@ sub _test_dbh {
             RaiseError    => 1,
             PrintError    => 0,
             pg_enable_utf8 => 0,
+            %attrs,
         },
     );
 }

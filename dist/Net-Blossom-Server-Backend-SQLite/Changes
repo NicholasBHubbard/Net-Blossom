@@ -1,4 +1,7 @@
 Unreleased
+    - Reject handles with a HandleSetErr callback or PRAGMA count_changes
+      enabled at construction and before deployment, transactions and writes.
+      These settings can hide failed owner inserts or misreport new blobs.
     - Avoid a crash when a connection closes during commit. Preserve the
       original error without querying the closed SQLite handle.
     - Reject disconnected or occupied handles at construction and before
